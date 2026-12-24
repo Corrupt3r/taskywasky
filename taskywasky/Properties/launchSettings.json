@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "taskywasky (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "taskywasky (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}
