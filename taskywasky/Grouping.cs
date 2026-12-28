@@ -231,8 +231,6 @@ namespace taskywasky
         List<SnapProc> grpSnap;                                                    // programs running right now (only kept while Settings is open)
         readonly HashSet<string> grpExpanded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool grpLoading;
-        string settingsTab = "grouping";
-        Storyboard settingsSb;
         string grpSub = "groups";          // the pill under the Grouping heading: "groups" or "procs"
         Storyboard pillSb;
 
@@ -241,74 +239,8 @@ namespace taskywasky
             return new SolidColorBrush(Windows.UI.Color.FromArgb(a, r, g, b));
         }
 
-        // ---------------- tabs ----------------
-
-        void SettingsTab_Tapped(object sender, TappedRoutedEventArgs e)
-        {
-            string tab = ((FrameworkElement)sender).Tag as string;
-            if (tab == null || tab == settingsTab) return;
-            ShowSettingsTab(tab);
-        }
-
-        static Timeline TabAnim(DependencyObject target, string prop, double from, double to, int ms)
-        {
-            DoubleAnimation a = new DoubleAnimation();
-            a.From = from;
-            a.To = to;
-            a.Duration = new Duration(TimeSpan.FromMilliseconds(ms));
-            CubicEase ease = new CubicEase();
-            ease.EasingMode = EasingMode.EaseOut;
-            a.EasingFunction = ease;
-            Storyboard.SetTarget(a, target);
-            Storyboard.SetTargetProperty(a, prop);
-            return a;
-        }
-
-        // The new page fades in and slides up a little, the tab's underline grows while the old one shrinks.
-        void ShowSettingsTab(string tab)
-        {
-            bool toGroup = tab == "grouping";
-            ScrollViewer inc = toGroup ? GroupingScroll : CustomScroll;
-            ScrollViewer outg = toGroup ? CustomScroll : GroupingScroll;
-            TranslateTransform shift = toGroup ? GroupingShift : CustomShift;
-            ScaleTransform lineIn = toGroup ? GroupLineScale : CustomLineScale;
-            ScaleTransform lineOut = toGroup ? CustomLineScale : GroupLineScale;
-            TextBlock txtIn = toGroup ? TabGroupText : TabCustomText;
-            TextBlock txtOut = toGroup ? TabCustomText : TabGroupText;
-
-            if (settingsSb != null) settingsSb.Stop();
-            settingsTab = tab;
-
-            outg.Visibility = Visibility.Collapsed;
-            inc.Visibility = Visibility.Visible;
-            inc.Opacity = 0;
-            shift.Y = 18;
-            lineIn.ScaleX = 0;
-            lineOut.ScaleX = 1;
-            txtIn.Opacity = 1;
-            txtOut.Opacity = 0.6;
-
-            Storyboard sb = new Storyboard();
-            sb.Children.Add(TabAnim(inc, "Opacity", 0, 1, 220));
-            sb.Children.Add(TabAnim(shift, "Y", 18, 0, 260));
-            sb.Children.Add(TabAnim(lineIn, "ScaleX", 0, 1, 220));
-            sb.Children.Add(TabAnim(lineOut, "ScaleX", 1, 0, 160));
-            sb.Completed += (s, a) =>
-            {
-                sb.Stop();
-                inc.Opacity = 1;
-                shift.Y = 0;
-                lineIn.ScaleX = 1;
-                lineOut.ScaleX = 0;
-            };
-            settingsSb = sb;
-            sb.Begin();
-
-            if (toGroup) LoadGroupSnapshot();
-        }
-
-        // Called from Nav_SelectionChanged when Settings is opened or left.
-        void SettingsPageShown(bool shown)
+        // Called by Settings when the page is opened or left.
+        void GroupingPageShown(bool shown)
         {
             if (GroupList == null) return;
             if (shown)

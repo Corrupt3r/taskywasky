@@ -65,9 +65,9 @@ namespace taskywasky
 
         readonly double[] cpuHistory = new double[HistoryLength];
         readonly double[] memHistory = new double[HistoryLength];
-        readonly double[] gpuHistory = new double[HistoryLength];
-        readonly double[] fanHistory = new double[HistoryLength];
-        readonly double[] tempHistory = new double[HistoryLength];
+        readonly List<(long Ms, double Value)> gpuTrace = NewTrace();   // one timed point per poll, last 60 seconds
+        readonly List<(long Ms, double Value)> fanTrace = NewTrace();   // one timed point per poll, last 60 seconds
+        readonly List<(long Ms, double Value)> tempTrace = NewTrace();   // one timed point per poll, last 60 seconds
         readonly double[] diskHistory = new double[HistoryLength];
         readonly double[] wifiHistory = new double[HistoryLength];      // raw Mbps (scaled when drawn)
         readonly double[] batteryHistory = new double[HistoryLength];
@@ -168,11 +168,12 @@ namespace taskywasky
         volatile List<KeyValuePair<string, double>> zoneList = new List<KeyValuePair<string, double>>();
 
         volatile bool gpuBusy;
-        readonly DispatcherTimer sensorTimer = new DispatcherTimer();   // reads temps + fan at tempPollMs
+        readonly DispatcherTimer sensorTimer = new DispatcherTimer();   // reads temps at tempPollMs
+        readonly DispatcherTimer fanTimer = new DispatcherTimer();      // reads the fan at fanPollMs
+        volatile bool fanBusy;
+        volatile int fanPollMs = 100;                                   // Slow 1000 / Normal 300 / Fast 100
         readonly DispatcherTimer gpuTimer = new DispatcherTimer();      // reads the GPU at gpuPollMs
-        volatile bool fanStarted;                                 // fan reading starts once temps reach 70 C, then never stops
-        const double FanStartTempC = 70.0;
-        volatile int tempPollMs = 300, gpuPollMs = 300;           // read intervals (Slow 1000 / Normal 300 / Fast 100), separate per page
+        volatile int tempPollMs = 100, gpuPollMs = 100;           // read intervals (Slow 1000 / Normal 300 / Fast 100), separate per page
         int rateShownFor = -1;
         DateTime lastBatTile = DateTime.MinValue;                 // battery tile graph is rebuilt every 10 minutes
         double gpuPct, gpuDedicatedGb, gpuSharedGb;
@@ -266,12 +267,19 @@ namespace taskywasky
             timer.Tick += OnTick;
             timer.Start();
 
+            LoadRates();   // the saved polling rates, before the timers start
+            ShowProcRate();
+
             sensorTimer.Interval = TimeSpan.FromMilliseconds(tempPollMs);
-            sensorTimer.Tick += (a, b) => PollSensors();
+            sensorTimer.Tick += (a, b) => { AddPoint(tempTrace, tempPctNow, PageTemps); PollSensors(); };
             sensorTimer.Start();
 
+            fanTimer.Interval = TimeSpan.FromMilliseconds(fanPollMs);
+            fanTimer.Tick += (a, b) => { AddPoint(fanTrace, fanOk ? Math.Min(100.0, fanRpm * 100.0 / FanGraphMaxRpm) : 0, PageFan); PollFan(); };
+            fanTimer.Start();
+
             gpuTimer.Interval = TimeSpan.FromMilliseconds(gpuPollMs);
-            gpuTimer.Tick += (a, b) => PollGpu();
+            gpuTimer.Tick += (a, b) => { AddPoint(gpuTrace, Math.Max(0, Math.Min(100, gpuPct)), PageGpu); PollGpu(); };
             gpuTimer.Start();
 
             miniTimer.Interval = TimeSpan.FromMilliseconds(MiniIntervalMs);
@@ -327,8 +335,17 @@ namespace taskywasky
             Redraw();
         }
 
+        [DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
+        static extern int SetOwnFrame(IntPtr hwnd, int attr, ref int value, int size);
+
         void ApplyTitleBarColor()
         {
+            // Tell Windows this window is dark, so no light frame shows along the top edge when maximized.
+            IntPtr own = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            int dark = 1, caption = 0x202020;
+            SetOwnFrame(own, 20, ref dark, 4);      // 20 = immersive dark mode
+            SetOwnFrame(own, 35, ref caption, 4);   // 35 = caption color (same as the title bar)
+
             if (!AppWindowTitleBar.IsCustomizationSupported()) return;
             AppWindowTitleBar tb = AppWindow.TitleBar;
 
@@ -425,9 +442,6 @@ namespace taskywasky
 
             Push(cpuHistory, cpuNow);
             Push(memHistory, memNow);
-            Push(gpuHistory, Math.Max(0, Math.Min(100, gpuPct)));
-            Push(fanHistory, fanPct);
-            Push(tempHistory, tempPct);
             Push(diskHistory, Math.Max(0, Math.Min(100, diskPct)));
             Push(batteryHistory, batteryPresent ? batteryPct : 0);
         }
@@ -586,6 +600,39 @@ namespace taskywasky
             });
         }
 
+        void PollFan()
+        {
+            if (fanBusy) return;
+            fanBusy = true;
+            Task.Run(() =>
+            {
+                try
+                {
+                    int rpm;
+                    if (SurfaceFan.TryRead(out rpm))
+                    {
+                        fanRpm = rpm;
+                        fanOk = true;
+                        fanStatus = rpm > 0 ? "Awake" : "Idle";
+                    }
+                    else
+                    {
+                        fanOk = false;
+                        fanStatus = SurfaceFan.LastError.Length > 0 ? SurfaceFan.LastError : "Unavailable";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    fanOk = false;
+                    fanStatus = ex.Message;
+                }
+                finally
+                {
+                    fanBusy = false;
+                }
+            });
+        }
+
         void PollSensors()
         {
             if (sensorBusy) return;
@@ -594,29 +641,6 @@ namespace taskywasky
             {
                 try
                 {
-                    if (!fanStarted && !double.IsNaN(hottestC) && hottestC >= FanStartTempC) fanStarted = true;
-                    if (!fanStarted)
-                    {
-                        fanRpm = 0;
-                        fanOk = true;
-                        fanStatus = "Idle (read starts at " + FanStartTempC.ToString("0") + " \u00B0C)";
-                    }
-                    else
-                    {
-                        int rpm;
-                        if (SurfaceFan.TryRead(out rpm))
-                        {
-                            fanRpm = rpm;
-                            fanOk = true;
-                            fanStatus = "OK";
-                        }
-                        else
-                        {
-                            fanOk = false;
-                            fanStatus = SurfaceFan.LastError.Length > 0 ? SurfaceFan.LastError : "Unavailable";
-                        }
-                    }
-
                     List<KeyValuePair<string, double>> zones;
                     string err;
                     if (Thermal.TryRead(out zones, out err))
@@ -641,8 +665,7 @@ namespace taskywasky
                 }
                 catch (Exception ex)
                 {
-                    fanOk = false;
-                    fanStatus = ex.Message;
+                    thermalError = ex.Message;
                 }
                 finally
                 {
@@ -715,11 +738,11 @@ namespace taskywasky
             return (int)d.TotalHours + " h " + d.Minutes.ToString("00") + " min ago";
         }
 
-        // ---------------- Polling rate (Temps and GPU pages, each has its own setting) ----------------
+        // ---------------- Polling rate (Fan, Temps and GPU pages, each has its own setting) ----------------
 
         bool settingRate;
 
-        int CurrentPollMs() { return selected == PageGpu ? gpuPollMs : tempPollMs; }
+        int CurrentPollMs() { return selected == PageGpu ? gpuPollMs : selected == PageFan ? fanPollMs : tempPollMs; }
 
         void Rate_Tapped(object sender, TappedRoutedEventArgs e)
         {
@@ -728,7 +751,49 @@ namespace taskywasky
 
         void RateMore_Tapped(object sender, TappedRoutedEventArgs e)
         {
-            FlyoutBase.ShowAttachedFlyout((FrameworkElement)sender);
+            FrameworkElement anchor = (FrameworkElement)sender;
+            bool hasButton = selected == PageFan || selected == PageTemps;
+            RateTempRow.Visibility = hasButton ? Visibility.Visible : Visibility.Collapsed;
+
+            // Open downward, or upward if the dropdown with the button would not fit below; its button then goes on top.
+            const double FanFlyoutHeight = 170;
+            double below = anchor.XamlRoot.Size.Height - anchor.TransformToVisual(null).TransformPoint(new Point(0, 0)).Y - anchor.ActualHeight;
+            bool up = hasButton && below < FanFlyoutHeight;
+
+            RateFlyoutPanel.Children.Remove(RateTempRow);
+            RateFlyoutPanel.Children.Insert(up ? 0 : RateFlyoutPanel.Children.Count, RateTempRow);
+            RateTempRow.Children.Remove(RateTempLine);                      // the line stays between the button and the interval
+            RateTempRow.Children.Insert(up ? RateTempRow.Children.Count : 0, RateTempLine);
+            FlyoutBase flyout = FlyoutBase.GetAttachedFlyout(anchor);
+            flyout.Placement = up ? FlyoutPlacementMode.TopEdgeAlignedRight : FlyoutPlacementMode.BottomEdgeAlignedRight;
+            // the button's highlight sits 6 px from the flyout's edges and from the line
+            RateTempRow.Margin = !hasButton ? new Thickness(0) : up ? new Thickness(-10, -6, -10, 0) : new Thickness(-10, 0, -10, -6);
+            FlyoutBase.ShowAttachedFlyout(anchor);
+        }
+
+        // The dropdown arrow turns over while its flyout is open.
+        void RateFlyout_Opening(object sender, object e) { TurnRateArrow(180); }
+
+        void RateFlyout_Closing(FlyoutBase sender, FlyoutBaseClosingEventArgs e) { TurnRateArrow(0); }
+
+        void TurnRateArrow(double angle)
+        {
+            DoubleAnimation turn = new DoubleAnimation();
+            turn.To = angle;
+            turn.Duration = new Duration(TimeSpan.FromMilliseconds(220));
+            turn.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+            Storyboard sb = new Storyboard();
+            Storyboard.SetTarget(turn, RateArrowTurn);
+            Storyboard.SetTargetProperty(turn, "Angle");
+            sb.Children.Add(turn);
+            sb.Begin();
+        }
+
+        // "Set via temperature": opens Settings (the section for it is not built yet).
+        void RateTemp_Click(object sender, RoutedEventArgs e)
+        {
+            FlyoutBase.GetAttachedFlyout(RateMoreBtn).Hide();
+            Nav.SelectedItem = Nav.SettingsItem;
         }
 
         void RateSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -741,12 +806,30 @@ namespace taskywasky
         {
             if (ms < 50) ms = 50;
             if (ms > 1000) ms = 1000;
-            DispatcherTimer t = selected == PageGpu ? gpuTimer : sensorTimer;
-            if (selected == PageGpu) gpuPollMs = ms; else tempPollMs = ms;
+            DispatcherTimer t = selected == PageGpu ? gpuTimer : selected == PageFan ? fanTimer : sensorTimer;
+            if (selected == PageGpu) gpuPollMs = ms;
+            else if (selected == PageFan) fanPollMs = ms;
+            else tempPollMs = ms;
             t.Stop();                                        // the old timing is dropped completely
             t.Interval = TimeSpan.FromMilliseconds(ms);      // and the new one starts from the next read
             t.Start();
+            SaveRates();
             UpdateRateSelection(true);
+        }
+
+        static List<(long Ms, double Value)> NewTrace()
+        {
+            return new List<(long Ms, double Value)> { (-60000, 0), (0, 0) };   // flat zero line until readings arrive
+        }
+
+        // Adds the newest reading at the time it was taken. Points already there never move apart or change,
+        // so a new polling rate only affects what is drawn from then on.
+        void AddPoint(List<(long Ms, double Value)> trace, double value, int page)
+        {
+            long now = clock.ElapsedMilliseconds;
+            trace.Add((now, value));
+            while (trace.Count > 2 && trace[1].Ms <= now - 60000) trace.RemoveAt(0);   // keep one point past the left edge
+            if (selected == page && PerfView.Visibility == Visibility.Visible) Redraw();
         }
 
         void UpdateRateSelection(bool animate)
@@ -1698,7 +1781,7 @@ namespace taskywasky
                                     || selected == PageDisk || selected == PageWifi)
                                    ? Visibility.Visible : Visibility.Collapsed;
             ZoneScroll.Visibility = selected == PageTemps ? Visibility.Visible : Visibility.Collapsed;
-            bool showRate = selected == PageTemps || selected == PageGpu;
+            bool showRate = selected == PageFan || selected == PageTemps || selected == PageGpu;
             RateGroup.Visibility = showRate ? Visibility.Visible : Visibility.Collapsed;
             if (showRate && rateShownFor != selected) { rateShownFor = selected; UpdateRateSelection(false); }
             bool isBat = selected == PageBattery;
@@ -1858,13 +1941,14 @@ namespace taskywasky
             double w = GraphHost.ActualWidth, h = GraphHost.ActualHeight;
             if (w <= 2 || h <= 2) return;
 
-            double[] data;
+            double[] data = null;
+            List<(long Ms, double Value)> trace = null;   // the polled graphs are drawn by time
             Windows.UI.Color c;
             if (selected == PageCpu) { data = cpuHistory; c = cpuColor; }
             else if (selected == PageMem) { data = memHistory; c = memColor; }
-            else if (selected == PageGpu) { data = gpuHistory; c = gpuColor; }
-            else if (selected == PageFan) { data = fanHistory; c = fanColor; }
-            else if (selected == PageTemps) { data = tempHistory; c = tempColor; }
+            else if (selected == PageGpu) { trace = gpuTrace; c = gpuColor; }
+            else if (selected == PageFan) { trace = fanTrace; c = fanColor; }
+            else if (selected == PageTemps) { trace = tempTrace; c = tempColor; }
             else if (selected == PageDisk) { data = diskHistory; c = diskColor; }
             else if (selected == PageWifi) { data = WifiNormalized(); c = wifiColor; }
             else { data = batteryHistory; c = batteryColor; }
@@ -1881,8 +1965,6 @@ namespace taskywasky
 
                 redrawLine = new PointCollection();
                 redrawArea = new PointCollection();
-                for (int i = 0; i < data.Length; i++) redrawLine.Add(new Point(0, 0));
-                for (int i = 0; i < data.Length + 2; i++) redrawArea.Add(new Point(0, 0));
                 LineShape.Points = redrawLine;
                 FillShape.Points = redrawArea;
                 redrawColor = c;
@@ -1895,16 +1977,39 @@ namespace taskywasky
                 redrawColor = c;
             }
 
+            // graphs have different point counts, so match the lists to this one
+            int count = trace != null ? trace.Count : data.Length;
+            while (redrawLine.Count < count) redrawLine.Add(new Point(0, 0));
+            while (redrawLine.Count > count) redrawLine.RemoveAt(redrawLine.Count - 1);
+            while (redrawArea.Count < count + 2) redrawArea.Add(new Point(0, 0));
+            while (redrawArea.Count > count + 2) redrawArea.RemoveAt(redrawArea.Count - 1);
+
             redrawArea[0] = new Point(0, h);
-            for (int i = 0; i < data.Length; i++)
+            for (int i = 0; i < count; i++)
             {
-                double x = w * i / (data.Length - 1);
-                double y = (h - 1) - data[i] / 100.0 * (h - 2);
-                Point p = new Point(x, y);
+                double x, v;
+                if (trace == null)
+                {
+                    x = w * i / (count - 1);
+                    v = data[i];
+                }
+                else
+                {
+                    long newest = trace[count - 1].Ms;
+                    x = w * (1.0 - (newest - trace[i].Ms) / 60000.0);
+                    v = trace[i].Value;
+                    if (x < 0)   // older than 60 seconds: cut the line at the left edge
+                    {
+                        double nextX = w * (1.0 - (newest - trace[i + 1].Ms) / 60000.0);
+                        if (nextX > x) v += (trace[i + 1].Value - v) * -x / (nextX - x);
+                        x = 0;
+                    }
+                }
+                Point p = new Point(x, (h - 1) - v / 100.0 * (h - 2));
                 redrawLine[i] = p;
                 redrawArea[i + 1] = p;
             }
-            redrawArea[data.Length + 1] = new Point(w, h);
+            redrawArea[count + 1] = new Point(w, h);
         }
 
         PointCollection redrawLine, redrawArea;

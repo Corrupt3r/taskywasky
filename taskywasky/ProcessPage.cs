@@ -20,6 +20,7 @@ namespace taskywasky
         Dictionary<uint, KeyValuePair<ulong, ulong>> procSpare = new Dictionary<uint, KeyValuePair<ulong, ulong>>(); // swapped with procPrev each second (no new dictionary every time)
         long procPrevTs;
         DispatcherTimer procTimer;
+        int procPollMs = 1000;   // Processes tab update interval, set on Settings > Polling
         bool procBusy, procListBound;
         int procSort = 2;             // 0 name, 1 CPU, 2 memory, 3 disk (starts on memory, biggest first)
         bool procAsc = true;
@@ -68,11 +69,12 @@ namespace taskywasky
                 if (!procListBound)
                 {
                     ProcList.ItemsSource = procRows; procListBound = true; UpdateProcSortMarks();
+                    ProcList.LayoutUpdated += (a, b) => PlaceProcFade();
                 }
                 if (procTimer == null)
                 {
                     procTimer = new DispatcherTimer();
-                    procTimer.Interval = TimeSpan.FromMilliseconds(1000);
+                    procTimer.Interval = TimeSpan.FromMilliseconds(procPollMs);
                     procTimer.Tick += (a, b) => ProcTick();
                 }
                 procPrev.Clear();            // the first reading after opening the tab has no "before", so CPU starts at 0
@@ -91,6 +93,21 @@ namespace taskywasky
                 procSpare.Clear();
                 ProcInfo.Release();
             }
+        }
+
+        // The fade under the list starts where the last row ends and reaches the bottom of the screen.
+        // It is placed from the row itself, because the list can leave a gap before its footer.
+        void PlaceProcFade()
+        {
+            if (procRows.Count == 0) return;
+            FrameworkElement last = ProcList.ContainerFromIndex(procRows.Count - 1) as FrameworkElement;
+            if (last == null || last.ActualHeight <= 0 || ProcFooter.ActualHeight <= 0) return;   // last row is far off screen
+
+            double top = last.ActualHeight - ProcFooter.TransformToVisual(last).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+            double height = Math.Max(ProcFooter.Height, ProcList.ActualHeight - procRows.Count * last.ActualHeight);
+
+            if (Math.Abs(Canvas.GetTop(ProcFade) - top) > 0.5) Canvas.SetTop(ProcFade, top);
+            if (Math.Abs(ProcFade.Height - height) > 0.5) ProcFade.Height = height;
         }
 
         async void ProcTick()
@@ -748,11 +765,27 @@ namespace taskywasky
             return null;
         }
 
+        // The one rule for what may be ended. The End task button, its click and the Delete key all use it.
+        static bool CanEnd(ProcGroup g)
+        {
+            return g != null && !g.IsBundle && !g.IsProc && !g.Critical && !g.WebViewRuntime && !g.Explorer;
+        }
+
+        // Delete = End task, for the row that is highlighted right now.
+        void ProcView_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key != Windows.System.VirtualKey.Delete || e.KeyStatus.WasKeyDown) return;   // holding the key counts once
+            ProcRow r = ProcList.SelectedItem as ProcRow;
+            if (r == null || r.Key != procSelKey || !CanEnd(SelectedGroup())) return;
+            e.Handled = true;
+            ProcEnd_Click(ProcEndBtn, null);
+        }
+
         void UpdateProcButtons()
         {
             ProcGroup g = SelectedGroup();
             bool ok = g != null && !g.IsBundle && !g.IsProc && !g.Critical && !g.WebViewRuntime;
-            ProcEndBtn.IsEnabled = ok && !g.Explorer;      // Explorer can only be restarted
+            ProcEndBtn.IsEnabled = CanEnd(g);              // Explorer can only be restarted
             ProcRestartBtn.IsEnabled = ok;
         }
 
@@ -806,7 +839,7 @@ namespace taskywasky
         async void ProcEnd_Click(object sender, RoutedEventArgs e)
         {
             ProcGroup g = SelectedGroup();
-            if (g == null || g.IsBundle || g.Critical || g.WebViewRuntime || g.Explorer) return;
+            if (!CanEnd(g)) return;
 
             ProcEndBtn.IsEnabled = false;
             ProcRestartBtn.IsEnabled = false;
