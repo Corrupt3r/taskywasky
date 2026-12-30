@@ -785,7 +785,7 @@ namespace taskywasky
             return (int)d.TotalHours + " h " + d.Minutes.ToString("00") + " min ago";
         }
 
-        // ---------------- Polling rate (Fan, Temps and GPU pages, each has its own setting) ----------------
+        // ---------------- Polling rate (every page with the control has its own setting) ----------------
 
         bool settingRate;
 
@@ -855,6 +855,9 @@ namespace taskywasky
             if (ms > 1000) ms = 1000;
             if (selected == PageGpu) gpuPollMs = ms;
             else if (selected == PageFan) fanPollMs = ms;
+            else if (selected == PageCpu) cpuPollMs = ms;
+            else if (selected == PageDisk) diskPollMs = ms;
+            else if (selected == PageWifi) wifiPollMs = ms;
             else tempPollMs = ms;
             ApplyRates();   // while the universal rate is on, this choice is kept for when it is off
             SaveRates();
@@ -874,6 +877,17 @@ namespace taskywasky
             trace.Add((now, value));
             while (trace.Count > 2 && trace[1].Ms <= now - 60000) trace.RemoveAt(0);   // keep one point past the left edge
             if (selected == page && PerfView.Visibility == Visibility.Visible) Redraw();
+        }
+
+        // There is one control: it moves into the CPU page's stats and back to the other pages' row.
+        void PlaceRateGroup(bool onCpu)
+        {
+            // RateGroup.Parent can be null before the page has been shown, so the panels are checked directly
+            Panel want = onCpu ? (Panel)CpuRateHost : GenericStats;
+            Panel other = onCpu ? (Panel)GenericStats : CpuRateHost;
+            if (want.Children.Contains(RateGroup)) return;
+            other.Children.Remove(RateGroup);
+            want.Children.Add(RateGroup);
         }
 
         void UpdateRateSelection(bool animate)
@@ -1825,7 +1839,9 @@ namespace taskywasky
                                     || selected == PageDisk || selected == PageWifi)
                                    ? Visibility.Visible : Visibility.Collapsed;
             ZoneScroll.Visibility = selected == PageTemps ? Visibility.Visible : Visibility.Collapsed;
-            bool showRate = selected == PageFan || selected == PageTemps || selected == PageGpu;
+            bool showRate = selected == PageFan || selected == PageTemps || selected == PageGpu
+                            || selected == PageDisk || selected == PageWifi || selected == PageCpu;
+            if (showRate) PlaceRateGroup(selected == PageCpu);
             RateGroup.Visibility = showRate ? Visibility.Visible : Visibility.Collapsed;
             if (showRate && rateShownFor != selected) { rateShownFor = selected; UpdateRateSelection(false); }
             bool isBat = selected == PageBattery;

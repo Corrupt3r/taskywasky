@@ -1179,7 +1179,7 @@
                             </Grid>
                         </Border>
 
-                        <!-- Stats for GPU / Fan / Temps / Disk / Wi-Fi pages -->
+                        <!-- Stats for GPU / Fan / Temps / Disk / Wi-Fi pages (CPU borrows the polling rate control) -->
                         <StackPanel Grid.Row="3" x:Name="GenericStats" Orientation="Horizontal" Margin="0,16,0,0" Spacing="40">
                             <StackPanel>
                                 <TextBlock x:Name="Label1" Opacity="0.7" />
@@ -1295,6 +1295,7 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0" MinWidth="205">
@@ -1363,6 +1364,9 @@
                                 <TextBlock Grid.Row="7" Grid.Column="0" x:Name="CpuL3Label" Text="L3 cache:" FontSize="12" Opacity="0.7" Margin="0,2,0,2" Visibility="Collapsed" />
                                 <TextBlock Grid.Row="7" Grid.Column="1" x:Name="CpuL3" FontSize="12" Margin="0,2,0,2" Visibility="Collapsed" />
                             </Grid>
+
+                            <!-- the polling rate control sits here while the CPU page is shown -->
+                            <StackPanel x:Name="CpuRateHost" Grid.Column="2" Margin="40,0,0,0" VerticalAlignment="Top" />
                         </Grid>
 
                         <!-- Stats for the Memory page (Task Manager layout) -->
