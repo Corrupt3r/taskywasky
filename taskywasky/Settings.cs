@@ -235,18 +235,28 @@ namespace taskywasky
             MoveThumb(UniversalToggle, universalOn, false);
             ShowUniversalState();
             ShowPerfRows();
+            // Universal starts open only while it is on, Per page only while it is off
+            uniOpen = universalOn;
+            UniWrap.Visibility = uniOpen ? Visibility.Visible : Visibility.Collapsed;
+            UniWrap.Height = uniOpen ? double.NaN : 0;
+            perfOpen = !universalOn;
+            PerfWrap.Visibility = perfOpen ? Visibility.Visible : Visibility.Collapsed;
+            PerfWrap.Height = perfOpen ? double.NaN : 0;
+            PerfChevronTurn.Angle = perfOpen ? 180 : 0;
         }
 
         void ShowUniversalState()
         {
             UniversalSlider.IsEnabled = universalOn;
             UniversalBlock.Opacity = universalOn ? 1.0 : 0.4;
-            PerfBoxCard.Visibility = universalOn ? Visibility.Collapsed : Visibility.Visible;
+            // Per page stays where it is; while the universal rate is on, all but its title is grayed out
+            PerfRows.Opacity = universalOn ? 0.4 : 1.0;   // the title and arrow keep their color
+            PerfRows.IsHitTestVisible = !universalOn;
         }
 
         RateRow rowCpu, rowMem, rowDisk, rowWifi, rowGpu, rowTemps, rowFan;
 
-        // Puts each page's saved rate on its control (the controls are made the first time).
+        // Puts the rate each page really reads at on its control (the controls are made the first time).
         void ShowPerfRows()
         {
             if (rowCpu == null)
@@ -259,13 +269,13 @@ namespace taskywasky
                 rowTemps = NewRow(HostTemps, 50, ms => tempPollMs = ms);
                 rowFan = NewRow(HostFan, FanMinMs, ms => fanPollMs = ms);
             }
-            rowCpu.Show(cpuPollMs, false);
-            rowMem.Show(memPollMs, false);
-            rowDisk.Show(diskPollMs, false);
-            rowWifi.Show(wifiPollMs, false);
-            rowGpu.Show(gpuPollMs, false);
-            rowTemps.Show(tempPollMs, false);
-            rowFan.Show(fanPollMs, false);
+            rowCpu.Show(EffectiveMs(PageCpu), false);
+            rowMem.Show(EffectiveMs(PageMem), false);
+            rowDisk.Show(EffectiveMs(PageDisk), false);
+            rowWifi.Show(EffectiveMs(PageWifi), false);
+            rowGpu.Show(EffectiveMs(PageGpu), false);
+            rowTemps.Show(EffectiveMs(PageTemps), false);
+            rowFan.Show(EffectiveMs(PageFan), false);
         }
 
         RateRow NewRow(Border host, int minMs, Action<int> save)
@@ -285,19 +295,15 @@ namespace taskywasky
         void UniversalToggle_Tapped(object sender, TappedRoutedEventArgs e)
         {
             bool want = e.GetPosition(UniversalToggle).X >= UniversalToggle.ActualWidth / 2;
+            e.Handled = true;
             if (want == universalOn) return;
             universalOn = want;
             MoveThumb(UniversalToggle, want, true);
             ShowUniversalState();
-            if (!want) ShowPerfRows();
+            ShowPerfRows();
 
-            // the part that just became active drops into place
-            FrameworkElement part = want ? (FrameworkElement)UniversalBlock : PerfBoxCard;
-            TranslateTransform shift = want ? UniversalShift : PerfBoxShift;
-            Storyboard sb = new Storyboard();
-            sb.Children.Add(TabAnim(part, "Opacity", 0, 1, 220));
-            sb.Children.Add(TabAnim(shift, "Y", -14, 0, 220));
-            sb.Begin();
+            SlideUniversal(want);               // closes when turned off, opens when turned on
+            SlidePerPage(!want);                // Per page closes while the universal rate is on
 
             ApplyRates();
             SaveRates();
@@ -308,8 +314,75 @@ namespace taskywasky
             if (!uiReady) return;
             universalMs = 1000 - (int)Math.Round(e.NewValue) * 50;
             UniversalText.Text = universalMs + " ms";
+            ShowPerfRows();
             ApplyRates();
             SaveRates();
+        }
+
+        // ---------------- the two boxes that open and close (they slide like the Grouping ones) ----------------
+
+        bool uniOpen, perfOpen = true;
+        Storyboard uniAnim, perfAnim;
+
+        void Wrap_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            ((FrameworkElement)sender).Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
+        }
+
+        void UniversalHeader_Tapped(object sender, TappedRoutedEventArgs e) { SlideUniversal(!uniOpen); }
+
+        void PerfChevron_Click(object sender, RoutedEventArgs e) { SlidePerPage(!perfOpen); }
+
+        void PerfHeader_Tapped(object sender, TappedRoutedEventArgs e) { SlidePerPage(!perfOpen); }
+
+        // the arrow already handles its own click, so the header behind it must not toggle a second time
+        void PerfChevron_Tapped(object sender, TappedRoutedEventArgs e) { e.Handled = true; }
+
+        void SlideUniversal(bool open)
+        {
+            if (open == uniOpen) return;
+            uniOpen = open;
+            uniAnim?.Stop();
+            uniAnim = Slide(UniWrap, UniversalBlock, null, open);
+        }
+
+        void SlidePerPage(bool open)
+        {
+            if (open == perfOpen) return;
+            perfOpen = open;
+            double angleFrom = PerfChevronTurn.Angle;   // read before a running animation is stopped
+            perfAnim?.Stop();
+            PerfChevronTurn.Angle = angleFrom;
+            perfAnim = Slide(PerfWrap, PerfRows, PerfChevronTurn, open);
+        }
+
+        Storyboard Slide(Grid wrap, FrameworkElement content, RotateTransform arrow, bool open)
+        {
+            double fromH = wrap.Visibility == Visibility.Visible ? wrap.ActualHeight : 0;
+            double toH = 0;
+            if (open)
+            {
+                double width = PollPerfCard.ActualWidth > 0 ? PollPerfCard.ActualWidth : double.PositiveInfinity;
+                content.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
+                toH = content.DesiredSize.Height;
+            }
+            wrap.Height = fromH;
+            wrap.Visibility = Visibility.Visible;
+
+            Storyboard sb = new Storyboard();
+            DoubleAnimation ha = (DoubleAnimation)TabAnim(wrap, "Height", fromH, toH, 220);
+            ha.EnableDependentAnimation = true;      // Height is a layout property
+            sb.Children.Add(ha);
+            if (arrow != null) sb.Children.Add(TabAnim(arrow, "Angle", arrow.Angle, open ? 180 : 0, 220));
+            sb.Completed += (s, a) =>
+            {
+                sb.Stop();
+                if (arrow != null) arrow.Angle = open ? 180 : 0;
+                if (open) wrap.Height = double.NaN;
+                else { wrap.Height = 0; wrap.Visibility = Visibility.Collapsed; }
+            };
+            sb.Begin();
+            return sb;
         }
 
         // ---------------- saved polling rates ----------------
@@ -330,7 +403,7 @@ namespace taskywasky
                     if (p[0] == "universal") { universalOn = ms == 1; continue; }
                     ms = Math.Max(50, Math.Min(1000, ms));
                     if (p[0] == "gpu") gpuPollMs = ms;
-                    else if (p[0] == "fan") fanPollMs = ms;
+                    else if (p[0] == "fan") fanPollMs = Math.Max(FanMinMs, ms);
                     else if (p[0] == "temps") tempPollMs = ms;
                     else if (p[0] == "procs") procPollMs = ms;
                     else if (p[0] == "cpu") cpuPollMs = ms;

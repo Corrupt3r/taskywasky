@@ -854,8 +854,9 @@ namespace taskywasky
             if (ms < 50) ms = 50;
             if (ms > 1000) ms = 1000;
             if (selected == PageGpu) gpuPollMs = ms;
-            else if (selected == PageFan) fanPollMs = ms;
+            else if (selected == PageFan) fanPollMs = Math.Max(FanMinMs, ms);
             else if (selected == PageCpu) cpuPollMs = ms;
+            else if (selected == PageMem) memPollMs = ms;
             else if (selected == PageDisk) diskPollMs = ms;
             else if (selected == PageWifi) wifiPollMs = ms;
             else tempPollMs = ms;
@@ -879,14 +880,13 @@ namespace taskywasky
             if (selected == page && PerfView.Visibility == Visibility.Visible) Redraw();
         }
 
-        // There is one control: it moves into the CPU page's stats and back to the other pages' row.
-        void PlaceRateGroup(bool onCpu)
+        // There is one control: it moves into the CPU or Memory page's stats and back to the other pages' row.
+        void PlaceRateGroup()
         {
             // RateGroup.Parent can be null before the page has been shown, so the panels are checked directly
-            Panel want = onCpu ? (Panel)CpuRateHost : GenericStats;
-            Panel other = onCpu ? (Panel)GenericStats : CpuRateHost;
+            Panel want = selected == PageCpu ? CpuRateHost : selected == PageMem ? MemRateHost : (Panel)GenericStats;
             if (want.Children.Contains(RateGroup)) return;
-            other.Children.Remove(RateGroup);
+            foreach (Panel p in new Panel[] { GenericStats, CpuRateHost, MemRateHost }) p.Children.Remove(RateGroup);
             want.Children.Add(RateGroup);
         }
 
@@ -919,7 +919,10 @@ namespace taskywasky
                 }
             }
             RateValueText.Text = ms + " ms";
+            int minMs = selected == PageFan ? FanMinMs : 50;   // the Fan page stops where its Settings row does
+            RateFastText.Text = minMs + " ms (fastest)";
             settingRate = true;
+            RateSlider.Maximum = (1000 - minMs) / 50;
             RateSlider.Value = (1000 - ms) / 50.0;   // left = 1000 ms (lightest), right = 50 ms (fastest)
             settingRate = false;
         }
@@ -1840,8 +1843,8 @@ namespace taskywasky
                                    ? Visibility.Visible : Visibility.Collapsed;
             ZoneScroll.Visibility = selected == PageTemps ? Visibility.Visible : Visibility.Collapsed;
             bool showRate = selected == PageFan || selected == PageTemps || selected == PageGpu
-                            || selected == PageDisk || selected == PageWifi || selected == PageCpu;
-            if (showRate) PlaceRateGroup(selected == PageCpu);
+                            || selected == PageDisk || selected == PageWifi || selected == PageCpu || selected == PageMem;
+            if (showRate) PlaceRateGroup();
             RateGroup.Visibility = showRate ? Visibility.Visible : Visibility.Collapsed;
             if (showRate && rateShownFor != selected) { rateShownFor = selected; UpdateRateSelection(false); }
             bool isBat = selected == PageBattery;

@@ -917,9 +917,10 @@
                                         </Grid>
                                     </StackPanel>
                                     <StackPanel x:Name="PollPerfCard" Visibility="Collapsed" Spacing="12">
-                                        <Border Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
-                                            <StackPanel Spacing="14">
-                                                <Grid ColumnSpacing="16">
+                                        <Border Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                                            <StackPanel>
+                                                <!-- click anywhere on this row (outside the toggle) to open or close the box; no arrow -->
+                                                <Grid ColumnSpacing="16" Padding="16" Background="Transparent" Tapped="UniversalHeader_Tapped">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
@@ -951,55 +952,66 @@
                                                         </Grid>
                                                     </Border>
                                                 </Grid>
-                                                <StackPanel x:Name="UniversalBlock" Spacing="6">
-                                                    <StackPanel.RenderTransform>
-                                                        <TranslateTransform x:Name="UniversalShift" />
-                                                    </StackPanel.RenderTransform>
-                                                    <TextBlock x:Name="UniversalText" HorizontalAlignment="Right" Opacity="0.7" />
-                                                    <Slider x:Name="UniversalSlider" Minimum="0" Maximum="19" StepFrequency="1" TickPlacement="None"
-                                                        ValueChanged="UniversalSlider_ValueChanged" />
-                                                    <Grid>
-                                                        <TextBlock Text="1000 ms (lightest)" FontSize="12" Opacity="0.7" />
-                                                        <TextBlock Text="50 ms (fastest)" FontSize="12" Opacity="0.7" HorizontalAlignment="Right" />
-                                                    </Grid>
-                                                    <TextBlock Text="The fan is capped at 100 ms, even below that on this slider, to limit requests to the embedded controller (EC)."
-                                                        FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
-                                                </StackPanel>
+                                                <Grid x:Name="UniWrap" Visibility="Collapsed" Height="0" SizeChanged="Wrap_SizeChanged">
+                                                    <StackPanel x:Name="UniversalBlock" Spacing="6" Margin="16,0,16,16">
+                                                        <TextBlock x:Name="UniversalText" HorizontalAlignment="Right" Opacity="0.7" />
+                                                        <Slider x:Name="UniversalSlider" Minimum="0" Maximum="19" StepFrequency="1" TickPlacement="None"
+                                                            ValueChanged="UniversalSlider_ValueChanged" />
+                                                        <Grid>
+                                                            <TextBlock Text="1000 ms (lightest)" FontSize="12" Opacity="0.7" />
+                                                            <TextBlock Text="50 ms (fastest)" FontSize="12" Opacity="0.7" HorizontalAlignment="Right" />
+                                                        </Grid>
+                                                        <TextBlock Text="The fan is capped at 100 ms, even below that on this slider, to limit requests to the embedded controller (EC)."
+                                                            FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </Grid>
                                             </StackPanel>
                                         </Border>
-                                        <Border x:Name="PerfBoxCard" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
-                                            <Border.RenderTransform>
-                                                <TranslateTransform x:Name="PerfBoxShift" />
-                                            </Border.RenderTransform>
-                                            <StackPanel Spacing="8">
-                                                <TextBlock Text="Per page (50 to 1000 ms)" FontSize="14" FontWeight="SemiBold" />
-                                                <Grid>
-                                                    <TextBlock Text="CPU" FontSize="14" VerticalAlignment="Center" />
-                                                    <Border x:Name="HostCpu" HorizontalAlignment="Right" />
+                                        <Border x:Name="PerfBoxCard" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                                            <StackPanel>
+                                                <Grid Padding="16" Background="Transparent" Tapped="PerfHeader_Tapped">
+                                                    <TextBlock Text="Per page (50 to 1000 ms)" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                    <!-- always the down arrow, rotated when open (same as the Grouping page) -->
+                                                    <Button x:Name="PerfChevron" Click="PerfChevron_Click" Tapped="PerfChevron_Tapped" HorizontalAlignment="Right" Padding="10,6" Margin="0,-6,-8,-6"
+                                                        Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Show each page's rate">
+                                                        <FontIcon Glyph="&#xE70D;" FontSize="14" RenderTransformOrigin="0.5,0.5">
+                                                            <FontIcon.RenderTransform>
+                                                                <RotateTransform x:Name="PerfChevronTurn" Angle="180" />
+                                                            </FontIcon.RenderTransform>
+                                                        </FontIcon>
+                                                    </Button>
                                                 </Grid>
-                                                <Grid>
-                                                    <TextBlock Text="Memory" FontSize="14" VerticalAlignment="Center" />
-                                                    <Border x:Name="HostMem" HorizontalAlignment="Right" />
-                                                </Grid>
-                                                <Grid>
-                                                    <TextBlock Text="Disk" FontSize="14" VerticalAlignment="Center" />
-                                                    <Border x:Name="HostDisk" HorizontalAlignment="Right" />
-                                                </Grid>
-                                                <Grid>
-                                                    <TextBlock Text="Wi-Fi" FontSize="14" VerticalAlignment="Center" />
-                                                    <Border x:Name="HostWifi" HorizontalAlignment="Right" />
-                                                </Grid>
-                                                <Grid>
-                                                    <TextBlock Text="GPU" FontSize="14" VerticalAlignment="Center" />
-                                                    <Border x:Name="HostGpu" HorizontalAlignment="Right" />
-                                                </Grid>
-                                                <Grid>
-                                                    <TextBlock Text="Temps" FontSize="14" VerticalAlignment="Center" />
-                                                    <Border x:Name="HostTemps" HorizontalAlignment="Right" />
-                                                </Grid>
-                                                <Grid>
-                                                    <TextBlock Text="Fan (100 ms minimum)" FontSize="14" VerticalAlignment="Center" />
-                                                    <Border x:Name="HostFan" HorizontalAlignment="Right" />
+                                                <Grid x:Name="PerfWrap" SizeChanged="Wrap_SizeChanged">
+                                                    <StackPanel x:Name="PerfRows" Spacing="8" Margin="16,0,16,16">
+                                                        <Grid>
+                                                            <TextBlock Text="CPU" FontSize="14" VerticalAlignment="Center" />
+                                                            <Border x:Name="HostCpu" HorizontalAlignment="Right" />
+                                                        </Grid>
+                                                        <Grid>
+                                                            <TextBlock Text="Memory" FontSize="14" VerticalAlignment="Center" />
+                                                            <Border x:Name="HostMem" HorizontalAlignment="Right" />
+                                                        </Grid>
+                                                        <Grid>
+                                                            <TextBlock Text="Disk" FontSize="14" VerticalAlignment="Center" />
+                                                            <Border x:Name="HostDisk" HorizontalAlignment="Right" />
+                                                        </Grid>
+                                                        <Grid>
+                                                            <TextBlock Text="Wi-Fi" FontSize="14" VerticalAlignment="Center" />
+                                                            <Border x:Name="HostWifi" HorizontalAlignment="Right" />
+                                                        </Grid>
+                                                        <Grid>
+                                                            <TextBlock Text="GPU" FontSize="14" VerticalAlignment="Center" />
+                                                            <Border x:Name="HostGpu" HorizontalAlignment="Right" />
+                                                        </Grid>
+                                                        <Grid>
+                                                            <TextBlock Text="Temps" FontSize="14" VerticalAlignment="Center" />
+                                                            <Border x:Name="HostTemps" HorizontalAlignment="Right" />
+                                                        </Grid>
+                                                        <Grid>
+                                                            <TextBlock Text="Fan (100 ms minimum)" FontSize="14" VerticalAlignment="Center" />
+                                                            <Border x:Name="HostFan" HorizontalAlignment="Right" />
+                                                        </Grid>
+                                                    </StackPanel>
                                                 </Grid>
                                             </StackPanel>
                                         </Border>
@@ -1179,7 +1191,7 @@
                             </Grid>
                         </Border>
 
-                        <!-- Stats for GPU / Fan / Temps / Disk / Wi-Fi pages (CPU borrows the polling rate control) -->
+                        <!-- Stats for GPU / Fan / Temps / Disk / Wi-Fi pages (CPU and Memory borrow the polling rate control) -->
                         <StackPanel Grid.Row="3" x:Name="GenericStats" Orientation="Horizontal" Margin="0,16,0,0" Spacing="40">
                             <StackPanel>
                                 <TextBlock x:Name="Label1" Opacity="0.7" />
@@ -1266,7 +1278,7 @@
                                                             ValueChanged="RateSlider_ValueChanged" />
                                                         <Grid>
                                                             <TextBlock Text="1000 ms (lightest)" FontSize="12" Opacity="0.7" />
-                                                            <TextBlock Text="50 ms (fastest)" FontSize="12" Opacity="0.7" HorizontalAlignment="Right" />
+                                                            <TextBlock x:Name="RateFastText" Text="50 ms (fastest)" FontSize="12" Opacity="0.7" HorizontalAlignment="Right" />
                                                         </Grid>
                                                         <!-- Fan page; moves to the top when the dropdown opens upward -->
                                                         <StackPanel x:Name="RateTempRow" Spacing="6" Visibility="Collapsed">
@@ -1374,6 +1386,7 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0" MinWidth="242">
@@ -1434,6 +1447,9 @@
                                 <TextBlock Grid.Row="3" Grid.Column="0" Text="Hardware reserved:" FontSize="12" Opacity="0.7" Margin="0,2,0,2" />
                                 <TextBlock Grid.Row="3" Grid.Column="1" x:Name="MemReserved" FontSize="12" Margin="0,2,0,2" />
                             </Grid>
+
+                            <!-- the polling rate control sits here while the Memory page is shown -->
+                            <StackPanel x:Name="MemRateHost" Grid.Column="2" Margin="40,0,0,0" VerticalAlignment="Top" />
                         </Grid>
 
                         <TextBlock Grid.Row="4" x:Name="ExtraText" Opacity="0.7" Margin="0,12,0,0"
