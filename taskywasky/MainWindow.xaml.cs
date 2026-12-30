@@ -260,6 +260,7 @@ namespace taskywasky
             NavList.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(NavList_PointerCaptureLost), true);
             NavList.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(NavList_PointerCaptureLost), true);
 
+            LoadRates();       // the saved polling rates: before any page is drawn and before the timers start
             SampleCpu();       // baseline for the CPU delta
             SampleMemory();
             Sample();
@@ -273,7 +274,6 @@ namespace taskywasky
             timer.Tick += OnTick;
             timer.Start();
 
-            LoadRates();   // the saved polling rates, before the timers start
             ShowProcRate();
             ShowPerfRates();
 
@@ -909,23 +909,17 @@ namespace taskywasky
             RateThumb.Opacity = idx >= 0 ? 1.0 : 0.0;
             if (idx >= 0)
             {
-                double to = idx * 76.0;
-                if (animate)
-                {
-                    DoubleAnimation da = new DoubleAnimation();
-                    da.To = to;
-                    da.Duration = new Duration(TimeSpan.FromMilliseconds(200));
-                    da.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-                    Storyboard sb = new Storyboard();
-                    Storyboard.SetTarget(da, RateThumbShift);
-                    Storyboard.SetTargetProperty(da, "X");
-                    sb.Children.Add(da);
-                    sb.Begin();
-                }
-                else
-                {
-                    RateThumbShift.X = to;
-                }
+                // Always moved by an animation (instant when not animating): an earlier animation keeps
+                // holding X, so setting X directly would leave the highlight on the old button.
+                DoubleAnimation da = new DoubleAnimation();
+                da.To = idx * 76.0;
+                da.Duration = new Duration(TimeSpan.FromMilliseconds(animate ? 200 : 0));
+                da.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+                Storyboard sb = new Storyboard();
+                Storyboard.SetTarget(da, RateThumbShift);
+                Storyboard.SetTargetProperty(da, "X");
+                sb.Children.Add(da);
+                sb.Begin();
             }
             RateValueText.Text = ms + " ms";
             int minMs = selected == PageFan ? FanMinMs : 50;   // the Fan page stops where its Settings row does

@@ -554,8 +554,9 @@ namespace taskywasky
             if (idx >= 0)
             {
                 TranslateTransform shift = (TranslateTransform)thumb.RenderTransform;
-                if (animate) Animate(shift, "X", idx * 76.0, 200);
-                else shift.X = idx * 76.0;
+                // Always moved by an animation (instant when not animating): an earlier animation keeps
+                // holding X, so setting X directly would leave the highlight on the old button.
+                Animate(shift, "X", idx * 76.0, animate ? 200 : 0);
             }
             value.Text = ms + " ms";
             setting = true;
