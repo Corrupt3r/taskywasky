@@ -261,13 +261,13 @@ namespace taskywasky
         {
             if (rowCpu == null)
             {
-                rowCpu = NewRow(HostCpu, 50, ms => cpuPollMs = ms);
-                rowMem = NewRow(HostMem, 50, ms => memPollMs = ms);
-                rowDisk = NewRow(HostDisk, 50, ms => diskPollMs = ms);
-                rowWifi = NewRow(HostWifi, 50, ms => wifiPollMs = ms);
-                rowGpu = NewRow(HostGpu, 50, ms => gpuPollMs = ms);
-                rowTemps = NewRow(HostTemps, 50, ms => tempPollMs = ms);
-                rowFan = NewRow(HostFan, FanMinMs, ms => fanPollMs = ms);
+                rowCpu = NewRow(HostCpu, Presets(PageCpu), 50, ms => cpuPollMs = ms);
+                rowMem = NewRow(HostMem, Presets(PageMem), 50, ms => memPollMs = ms);
+                rowDisk = NewRow(HostDisk, Presets(PageDisk), 50, ms => diskPollMs = ms);
+                rowWifi = NewRow(HostWifi, Presets(PageWifi), 50, ms => wifiPollMs = ms);
+                rowGpu = NewRow(HostGpu, Presets(PageGpu), 50, ms => gpuPollMs = ms);
+                rowTemps = NewRow(HostTemps, Presets(PageTemps), 50, ms => tempPollMs = ms);
+                rowFan = NewRow(HostFan, Presets(PageFan), FanMinMs, ms => fanPollMs = ms);
             }
             rowCpu.Show(EffectiveMs(PageCpu), false);
             rowMem.Show(EffectiveMs(PageMem), false);
@@ -278,10 +278,10 @@ namespace taskywasky
             rowFan.Show(EffectiveMs(PageFan), false);
         }
 
-        RateRow NewRow(Border host, int minMs, Action<int> save)
+        RateRow NewRow(Border host, int[] presets, int minMs, Action<int> save)
         {
             RateRow row = null;
-            row = new RateRow(minMs, ms =>
+            row = new RateRow(presets, minMs, ms =>
             {
                 save(ms);
                 ApplyRates();
@@ -492,14 +492,16 @@ namespace taskywasky
         readonly Slider slider;
         bool setting;                  // true while the slider is moved by code
 
-        public RateRow(int minMs, Action<int> picked)
+        readonly int[] presets;        // Slow, Normal, Fast
+
+        public RateRow(int[] presets, int minMs, Action<int> picked)
         {
+            this.presets = presets;
             Root = (Border)XamlReader.Load(Markup);
             Grid grid = (Grid)Root.Child;
             thumb = (Border)grid.Children[0];
             lines = new[] { grid.Children[1], grid.Children[2], grid.Children[3] };
 
-            int[] presets = { 1000, 300, 100 };
             for (int i = 0; i < 3; i++)
             {
                 int ms = presets[i];
@@ -544,7 +546,7 @@ namespace taskywasky
 
         public void Show(int ms, bool animate)
         {
-            int idx = ms == 1000 ? 0 : (ms == 300 ? 1 : (ms == 100 ? 2 : -1));
+            int idx = Array.IndexOf(presets, ms);
             lines[0].Opacity = (idx == 0 || idx == 1) ? 0.0 : 1.0;   // no divider where the selection sits
             lines[1].Opacity = (idx == 1 || idx == 2) ? 0.0 : 1.0;
             lines[2].Opacity = idx == 2 ? 0.0 : 1.0;

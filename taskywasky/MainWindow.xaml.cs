@@ -171,13 +171,13 @@ namespace taskywasky
         readonly DispatcherTimer memTimer = new DispatcherTimer();
         readonly DispatcherTimer diskTimer = new DispatcherTimer();
         readonly DispatcherTimer wifiTimer = new DispatcherTimer();
-        int cpuPollMs = 200, memPollMs = 200, diskPollMs = 500, wifiPollMs = 500;
+        int cpuPollMs = 200, memPollMs = 200, diskPollMs = 300, wifiPollMs = 300;
         readonly DispatcherTimer sensorTimer = new DispatcherTimer();   // reads temps at tempPollMs
         readonly DispatcherTimer fanTimer = new DispatcherTimer();      // reads the fan at fanPollMs
         volatile bool fanBusy;
-        volatile int fanPollMs = 100;                                   // Slow 1000 / Normal 300 / Fast 100
+        volatile int fanPollMs = 100;                                   // button values: see Presets
         readonly DispatcherTimer gpuTimer = new DispatcherTimer();      // reads the GPU at gpuPollMs
-        volatile int tempPollMs = 100, gpuPollMs = 100;           // read intervals (Slow 1000 / Normal 300 / Fast 100), separate per page
+        volatile int tempPollMs = 100, gpuPollMs = 300;           // read intervals, separate per page (button values: see Presets)
         int rateShownFor = -1;
         DateTime lastBatTile = DateTime.MinValue;                 // battery tile graph is rebuilt every 10 minutes
         double gpuPct, gpuDedicatedGb, gpuSharedGb;
@@ -791,9 +791,18 @@ namespace taskywasky
 
         int CurrentPollMs() { return EffectiveMs(selected); }
 
+        // What the Slow, Normal and Fast buttons mean on each page.
+        static int[] Presets(int page)
+        {
+            if (page == PageCpu || page == PageMem) return new[] { 800, 200, 100 };
+            if (page == PageGpu) return new[] { 800, 300, 100 };
+            if (page == PageDisk || page == PageWifi) return new[] { 600, 300, 100 };
+            return new[] { 1000, 300, 100 };   // Temps and Fan
+        }
+
         void Rate_Tapped(object sender, TappedRoutedEventArgs e)
         {
-            SetPollRate(int.Parse((string)((FrameworkElement)sender).Tag));
+            SetPollRate(Presets(selected)[Grid.GetColumn((FrameworkElement)sender)]);
         }
 
         void RateMore_Tapped(object sender, TappedRoutedEventArgs e)
@@ -893,7 +902,7 @@ namespace taskywasky
         void UpdateRateSelection(bool animate)
         {
             int ms = CurrentPollMs();
-            int idx = ms == 1000 ? 0 : (ms == 300 ? 1 : (ms == 100 ? 2 : -1));
+            int idx = Array.IndexOf(Presets(selected), ms);
             RateSep1.Opacity = (idx == 0 || idx == 1) ? 0.0 : 1.0;   // no divider where the selection sits
             RateSep2.Opacity = (idx == 1 || idx == 2) ? 0.0 : 1.0;
             RateSep3.Opacity = idx == 2 ? 0.0 : 1.0;
