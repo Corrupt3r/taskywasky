@@ -27,7 +27,6 @@ namespace taskywasky
         const double TempGraphMaxC = 100.0;
         const double GiB = 1024.0 * 1024.0 * 1024.0;
         const int BatteryMeasureSeconds = 5;                 // how long the battery button averages the drain
-        const int IoPollIntervalMs = 500;                    // disk + Wi-Fi are read this often
 
         // Left-hand tiles
         const int MiniIntervalMs = 500;       // how often a new point is added to a tile graph
@@ -63,13 +62,13 @@ namespace taskywasky
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx status);
 
-        readonly double[] cpuHistory = new double[HistoryLength];
-        readonly double[] memHistory = new double[HistoryLength];
+        readonly List<(long Ms, double Value)> cpuTrace = NewTrace();
+        readonly List<(long Ms, double Value)> memTrace = NewTrace();
         readonly List<(long Ms, double Value)> gpuTrace = NewTrace();   // one timed point per poll, last 60 seconds
         readonly List<(long Ms, double Value)> fanTrace = NewTrace();   // one timed point per poll, last 60 seconds
         readonly List<(long Ms, double Value)> tempTrace = NewTrace();   // one timed point per poll, last 60 seconds
-        readonly double[] diskHistory = new double[HistoryLength];
-        readonly double[] wifiHistory = new double[HistoryLength];      // raw Mbps (scaled when drawn)
+        readonly List<(long Ms, double Value)> diskTrace = NewTrace();
+        readonly List<(long Ms, double Value)> wifiTrace = NewTrace();      // raw Mbps (scaled when drawn)
         readonly double[] batteryHistory = new double[HistoryLength];
         readonly DispatcherTimer timer = new DispatcherTimer();
         readonly DispatcherTimer miniTimer = new DispatcherTimer();
@@ -119,9 +118,8 @@ namespace taskywasky
         long lastMemPollMs = -10000;
         volatile MemInfo.Snapshot memSnap = new MemInfo.Snapshot();
 
-        // Disk + Wi-Fi (read every IoPollIntervalMs in the background)
-        volatile bool ioBusy;
-        long lastIoPollMs = -10000;
+        // Disk + Wi-Fi (read in the background)
+        volatile bool diskBusy, wifiBusy;
         double diskPct, diskReadBps, diskWriteBps;
         string diskError = "";
         double wifiSendBps, wifiRecvBps, wifiLinkBps;
@@ -168,6 +166,12 @@ namespace taskywasky
         volatile List<KeyValuePair<string, double>> zoneList = new List<KeyValuePair<string, double>>();
 
         volatile bool gpuBusy;
+        // one timer per page, so each can have its own polling rate
+        readonly DispatcherTimer cpuTimer = new DispatcherTimer();
+        readonly DispatcherTimer memTimer = new DispatcherTimer();
+        readonly DispatcherTimer diskTimer = new DispatcherTimer();
+        readonly DispatcherTimer wifiTimer = new DispatcherTimer();
+        int cpuPollMs = 200, memPollMs = 200, diskPollMs = 500, wifiPollMs = 500;
         readonly DispatcherTimer sensorTimer = new DispatcherTimer();   // reads temps at tempPollMs
         readonly DispatcherTimer fanTimer = new DispatcherTimer();      // reads the fan at fanPollMs
         volatile bool fanBusy;
@@ -256,7 +260,9 @@ namespace taskywasky
             NavList.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(NavList_PointerCaptureLost), true);
             NavList.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(NavList_PointerCaptureLost), true);
 
-            Sample();          // baseline for the CPU delta
+            SampleCpu();       // baseline for the CPU delta
+            SampleMemory();
+            Sample();
             UpdateTiles();
             NavList.SelectedIndex = 0;
             Nav.SelectedItem = ProcItem;   // the app opens on the Processes tab
@@ -269,16 +275,39 @@ namespace taskywasky
 
             LoadRates();   // the saved polling rates, before the timers start
             ShowProcRate();
+            ShowPerfRates();
 
-            sensorTimer.Interval = TimeSpan.FromMilliseconds(tempPollMs);
+            cpuTimer.Interval = TimeSpan.FromMilliseconds(EffectiveMs(PageCpu));
+            cpuTimer.Tick += (a, b) => { SampleCpu(); PollCpu(); AddPoint(cpuTrace, cpuNow, PageCpu); };
+            cpuTimer.Start();
+
+            memTimer.Interval = TimeSpan.FromMilliseconds(EffectiveMs(PageMem));
+            memTimer.Tick += (a, b) => { SampleMemory(); PollMemory(); AddPoint(memTrace, memNow, PageMem); };
+            memTimer.Start();
+
+            diskTimer.Interval = TimeSpan.FromMilliseconds(EffectiveMs(PageDisk));
+            diskTimer.Tick += (a, b) => { AddPoint(diskTrace, Math.Max(0, Math.Min(100, diskPct)), PageDisk); PollDisk(); };
+            diskTimer.Start();
+
+            wifiTimer.Interval = TimeSpan.FromMilliseconds(EffectiveMs(PageWifi));
+            wifiTimer.Tick += (a, b) => { AddWifiPoint(); PollWifi(); };
+            wifiTimer.Start();
+
+            // first readings right away
+            PollCpu();
+            PollMemory();
+            PollDisk();
+            PollWifi();
+
+            sensorTimer.Interval = TimeSpan.FromMilliseconds(EffectiveMs(PageTemps));
             sensorTimer.Tick += (a, b) => { AddPoint(tempTrace, tempPctNow, PageTemps); PollSensors(); };
             sensorTimer.Start();
 
-            fanTimer.Interval = TimeSpan.FromMilliseconds(fanPollMs);
+            fanTimer.Interval = TimeSpan.FromMilliseconds(EffectiveMs(PageFan));
             fanTimer.Tick += (a, b) => { AddPoint(fanTrace, fanOk ? Math.Min(100.0, fanRpm * 100.0 / FanGraphMaxRpm) : 0, PageFan); PollFan(); };
             fanTimer.Start();
 
-            gpuTimer.Interval = TimeSpan.FromMilliseconds(gpuPollMs);
+            gpuTimer.Interval = TimeSpan.FromMilliseconds(EffectiveMs(PageGpu));
             gpuTimer.Tick += (a, b) => { AddPoint(gpuTrace, Math.Max(0, Math.Min(100, gpuPct)), PageGpu); PollGpu(); };
             gpuTimer.Start();
 
@@ -375,7 +404,7 @@ namespace taskywasky
 
         static ulong ToU64(SysFileTime t) { return ((ulong)t.High << 32) | t.Low; }
 
-        void Sample()
+        void SampleCpu()
         {
             if (GetSystemTimes(out SysFileTime idle, out SysFileTime kernel, out SysFileTime user))
             {
@@ -390,7 +419,10 @@ namespace taskywasky
                 }
                 prevIdle = i; prevKernel = k; prevUser = u; havePrev = true;
             }
+        }
 
+        void SampleMemory()
+        {
             MemoryStatusEx m = new MemoryStatusEx();
             m.dwLength = (uint)Marshal.SizeOf(typeof(MemoryStatusEx));
             if (GlobalMemoryStatusEx(ref m))
@@ -400,11 +432,10 @@ namespace taskywasky
                 memUsedGb = memTotalGb - memAvailGb;
                 memNow = memTotalGb <= 0 ? 0 : memUsedGb * 100.0 / memTotalGb;
             }
+        }
 
-            PollMemory();
-            PollCpu();
-            PollIo();
-
+        void Sample()
+        {
             double bp;
             bool plug, pres;
             if (BatteryInfo.ReadQuick(out bp, out plug, out pres))
@@ -432,18 +463,18 @@ namespace taskywasky
             fanPctNow = fanPct;
             tempPctNow = tempPct;
 
-            // Wi-Fi graph: the scale follows the biggest value in the last 60 seconds.
+            Push(batteryHistory, batteryPresent ? batteryPct : 0);
+        }
+
+        // Wi-Fi graph: the scale follows the biggest value in the last 60 seconds.
+        void AddWifiPoint()
+        {
             wifiMbpsNow = (wifiSendBps + wifiRecvBps) / 1e6;
-            Push(wifiHistory, wifiMbpsNow);
-            double peak = 0;
-            foreach (double v in wifiHistory) if (v > peak) peak = v;
+            double peak = wifiMbpsNow;
+            foreach ((long Ms, double Value) p in wifiTrace) if (p.Value > peak) peak = p.Value;
             wifiScale = NiceScale(peak);
             wifiPctNow = Math.Min(100.0, wifiMbpsNow / wifiScale * 100.0);
-
-            Push(cpuHistory, cpuNow);
-            Push(memHistory, memNow);
-            Push(diskHistory, Math.Max(0, Math.Min(100, diskPct)));
-            Push(batteryHistory, batteryPresent ? batteryPct : 0);
+            AddPoint(wifiTrace, wifiMbpsNow, PageWifi);
         }
 
         // Keeps a charge sample every 30 seconds while the app runs (used if Windows' history can't be read).
@@ -513,13 +544,10 @@ namespace taskywasky
             });
         }
 
-        void PollIo()
+        void PollDisk()
         {
-            if (ioBusy) return;
-            long now = clock.ElapsedMilliseconds;
-            if (now - lastIoPollMs < IoPollIntervalMs) return;
-            lastIoPollMs = now;
-            ioBusy = true;
+            if (diskBusy) return;
+            diskBusy = true;
             Task.Run(() =>
             {
                 try
@@ -537,10 +565,29 @@ namespace taskywasky
                     {
                         diskError = err;
                     }
+                }
+                catch (Exception ex)
+                {
+                    diskError = ex.Message;
+                }
+                finally
+                {
+                    diskBusy = false;
+                }
+            });
+        }
 
+        void PollWifi()
+        {
+            if (wifiBusy) return;
+            wifiBusy = true;
+            Task.Run(() =>
+            {
+                try
+                {
                     double snd, rcv, link;
-                    string name, err2;
-                    if (IoInfo.TryReadWifi(out snd, out rcv, out link, out name, out err2))
+                    string name, err;
+                    if (IoInfo.TryReadWifi(out snd, out rcv, out link, out name, out err))
                     {
                         wifiSendBps = snd;
                         wifiRecvBps = rcv;
@@ -550,18 +597,18 @@ namespace taskywasky
                     }
                     else
                     {
-                        wifiError = err2;
+                        wifiError = err;
                         wifiSendBps = 0;
                         wifiRecvBps = 0;
                     }
                 }
                 catch (Exception ex)
                 {
-                    diskError = ex.Message;
+                    wifiError = ex.Message;
                 }
                 finally
                 {
-                    ioBusy = false;
+                    wifiBusy = false;
                 }
             });
         }
@@ -742,7 +789,7 @@ namespace taskywasky
 
         bool settingRate;
 
-        int CurrentPollMs() { return selected == PageGpu ? gpuPollMs : selected == PageFan ? fanPollMs : tempPollMs; }
+        int CurrentPollMs() { return EffectiveMs(selected); }
 
         void Rate_Tapped(object sender, TappedRoutedEventArgs e)
         {
@@ -752,7 +799,7 @@ namespace taskywasky
         void RateMore_Tapped(object sender, TappedRoutedEventArgs e)
         {
             FrameworkElement anchor = (FrameworkElement)sender;
-            bool hasButton = selected == PageFan || selected == PageTemps;
+            bool hasButton = selected == PageFan;
             RateTempRow.Visibility = hasButton ? Visibility.Visible : Visibility.Collapsed;
 
             // Open downward, or upward if the dropdown with the button would not fit below; its button then goes on top.
@@ -806,13 +853,10 @@ namespace taskywasky
         {
             if (ms < 50) ms = 50;
             if (ms > 1000) ms = 1000;
-            DispatcherTimer t = selected == PageGpu ? gpuTimer : selected == PageFan ? fanTimer : sensorTimer;
             if (selected == PageGpu) gpuPollMs = ms;
             else if (selected == PageFan) fanPollMs = ms;
             else tempPollMs = ms;
-            t.Stop();                                        // the old timing is dropped completely
-            t.Interval = TimeSpan.FromMilliseconds(ms);      // and the new one starts from the next read
-            t.Start();
+            ApplyRates();   // while the universal rate is on, this choice is kept for when it is off
             SaveRates();
             UpdateRateSelection(true);
         }
@@ -1926,16 +1970,6 @@ namespace taskywasky
             return l;
         }
 
-        // Wi-Fi history is stored in Mbps; convert it to 0-100 using the current graph scale.
-        readonly double[] wifiNorm = new double[HistoryLength];   // reused every redraw
-        double[] WifiNormalized()
-        {
-            double[] d = wifiNorm;
-            for (int i = 0; i < d.Length; i++)
-                d[i] = Math.Min(100.0, wifiHistory[i] / wifiScale * 100.0);
-            return d;
-        }
-
         void Redraw()
         {
             double w = GraphHost.ActualWidth, h = GraphHost.ActualHeight;
@@ -1944,13 +1978,13 @@ namespace taskywasky
             double[] data = null;
             List<(long Ms, double Value)> trace = null;   // the polled graphs are drawn by time
             Windows.UI.Color c;
-            if (selected == PageCpu) { data = cpuHistory; c = cpuColor; }
-            else if (selected == PageMem) { data = memHistory; c = memColor; }
+            if (selected == PageCpu) { trace = cpuTrace; c = cpuColor; }
+            else if (selected == PageMem) { trace = memTrace; c = memColor; }
             else if (selected == PageGpu) { trace = gpuTrace; c = gpuColor; }
             else if (selected == PageFan) { trace = fanTrace; c = fanColor; }
             else if (selected == PageTemps) { trace = tempTrace; c = tempColor; }
-            else if (selected == PageDisk) { data = diskHistory; c = diskColor; }
-            else if (selected == PageWifi) { data = WifiNormalized(); c = wifiColor; }
+            else if (selected == PageDisk) { trace = diskTrace; c = diskColor; }
+            else if (selected == PageWifi) { trace = wifiTrace; c = wifiColor; }
             else { data = batteryHistory; c = batteryColor; }
 
             // The brushes and point lists are made once and reused: no new objects are created while the graph runs.
@@ -2005,6 +2039,7 @@ namespace taskywasky
                         x = 0;
                     }
                 }
+                if (selected == PageWifi) v = Math.Min(100.0, v / wifiScale * 100.0);   // stored in Mbps
                 Point p = new Point(x, (h - 1) - v / 100.0 * (h - 2));
                 redrawLine[i] = p;
                 redrawArea[i + 1] = p;

@@ -47,7 +47,7 @@
                 <Grid x:Name="SearchHost" Grid.Column="1" Height="32" MinWidth="140" MaxWidth="800"
                       HorizontalAlignment="Stretch" VerticalAlignment="Center"
                       SizeChanged="SearchRegion_Changed" Loaded="SearchRegion_Changed">
-                    <Grid.Resources>  
+                    <Grid.Resources>
                         <x:Double x:Key="TextControlThemeMinHeight">32</x:Double>
                         <SolidColorBrush x:Key="TextControlBackground" Color="#2B2B2B" />
                         <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#303030" />
@@ -916,6 +916,94 @@
                                             </Border>
                                         </Grid>
                                     </StackPanel>
+                                    <StackPanel x:Name="PollPerfCard" Visibility="Collapsed" Spacing="12">
+                                        <Border Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                                            <StackPanel Spacing="14">
+                                                <Grid ColumnSpacing="16">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Spacing="4">
+                                                        <TextBlock Text="Universal polling rate" FontSize="14" FontWeight="SemiBold" />
+                                                        <TextBlock Text="One rate for every Performance page." FontSize="12" Opacity="0.7" />
+                                                    </StackPanel>
+                                                    <Border x:Name="UniversalToggle" Grid.Column="1" Width="104" Height="28" CornerRadius="8" BorderThickness="1"
+                                                        VerticalAlignment="Center" Tapped="UniversalToggle_Tapped"
+                                                        Background="{ThemeResource ControlFillColorDefaultBrush}"
+                                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="*" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Border Grid.ColumnSpan="2" Width="48" Height="22" Margin="2,0,0,0"
+                                                                HorizontalAlignment="Left" VerticalAlignment="Center" CornerRadius="6"
+                                                                Background="{ThemeResource ControlFillColorSecondaryBrush}" IsHitTestVisible="False">
+                                                                <Border.RenderTransform>
+                                                                    <TranslateTransform />
+                                                                </Border.RenderTransform>
+                                                                <Border Width="3" Height="14" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                                    Margin="3,0,0,0" Background="{ThemeResource AccentFillColorDefaultBrush}" />
+                                                            </Border>
+                                                            <TextBlock Grid.Column="0" Text="Off" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                                            <TextBlock Grid.Column="1" Text="On" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                                        </Grid>
+                                                    </Border>
+                                                </Grid>
+                                                <StackPanel x:Name="UniversalBlock" Spacing="6">
+                                                    <StackPanel.RenderTransform>
+                                                        <TranslateTransform x:Name="UniversalShift" />
+                                                    </StackPanel.RenderTransform>
+                                                    <TextBlock x:Name="UniversalText" HorizontalAlignment="Right" Opacity="0.7" />
+                                                    <Slider x:Name="UniversalSlider" Minimum="0" Maximum="19" StepFrequency="1" TickPlacement="None"
+                                                        ValueChanged="UniversalSlider_ValueChanged" />
+                                                    <Grid>
+                                                        <TextBlock Text="1000 ms (lightest)" FontSize="12" Opacity="0.7" />
+                                                        <TextBlock Text="50 ms (fastest)" FontSize="12" Opacity="0.7" HorizontalAlignment="Right" />
+                                                    </Grid>
+                                                    <TextBlock Text="The fan is capped at 100 ms, even below that on this slider, to limit requests to the embedded controller (EC)."
+                                                        FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border x:Name="PerfBoxCard" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                                            <Border.RenderTransform>
+                                                <TranslateTransform x:Name="PerfBoxShift" />
+                                            </Border.RenderTransform>
+                                            <StackPanel Spacing="8">
+                                                <TextBlock Text="Per page (50 to 1000 ms)" FontSize="14" FontWeight="SemiBold" />
+                                                <Grid>
+                                                    <TextBlock Text="CPU" FontSize="14" VerticalAlignment="Center" />
+                                                    <Border x:Name="HostCpu" HorizontalAlignment="Right" />
+                                                </Grid>
+                                                <Grid>
+                                                    <TextBlock Text="Memory" FontSize="14" VerticalAlignment="Center" />
+                                                    <Border x:Name="HostMem" HorizontalAlignment="Right" />
+                                                </Grid>
+                                                <Grid>
+                                                    <TextBlock Text="Disk" FontSize="14" VerticalAlignment="Center" />
+                                                    <Border x:Name="HostDisk" HorizontalAlignment="Right" />
+                                                </Grid>
+                                                <Grid>
+                                                    <TextBlock Text="Wi-Fi" FontSize="14" VerticalAlignment="Center" />
+                                                    <Border x:Name="HostWifi" HorizontalAlignment="Right" />
+                                                </Grid>
+                                                <Grid>
+                                                    <TextBlock Text="GPU" FontSize="14" VerticalAlignment="Center" />
+                                                    <Border x:Name="HostGpu" HorizontalAlignment="Right" />
+                                                </Grid>
+                                                <Grid>
+                                                    <TextBlock Text="Temps" FontSize="14" VerticalAlignment="Center" />
+                                                    <Border x:Name="HostTemps" HorizontalAlignment="Right" />
+                                                </Grid>
+                                                <Grid>
+                                                    <TextBlock Text="Fan (100 ms minimum)" FontSize="14" VerticalAlignment="Center" />
+                                                    <Border x:Name="HostFan" HorizontalAlignment="Right" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
                                 </StackPanel>
                             </Grid>
                         </ScrollViewer>
@@ -1180,7 +1268,7 @@
                                                             <TextBlock Text="1000 ms (lightest)" FontSize="12" Opacity="0.7" />
                                                             <TextBlock Text="50 ms (fastest)" FontSize="12" Opacity="0.7" HorizontalAlignment="Right" />
                                                         </Grid>
-                                                        <!-- Fan and Temps pages; moves to the top when the dropdown opens upward -->
+                                                        <!-- Fan page; moves to the top when the dropdown opens upward -->
                                                         <StackPanel x:Name="RateTempRow" Spacing="6" Visibility="Collapsed">
                                                             <Rectangle x:Name="RateTempLine" Height="1" Margin="-6,0"
                                                                 Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />

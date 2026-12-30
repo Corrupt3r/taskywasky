@@ -1,4 +1,6 @@
 ﻿using System;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -97,8 +99,8 @@ namespace taskywasky
             PollPillShift.X = from;
             pollSub = sub;
 
-            // the Performance side has nothing on it yet
             PollProcsCard.Visibility = sub == "procs" ? Visibility.Visible : Visibility.Collapsed;
+            PollPerfCard.Visibility = sub == "perf" ? Visibility.Visible : Visibility.Collapsed;
 
             double to = sub == "procs" ? 0 : 103;
             Storyboard sb = new Storyboard();
@@ -122,6 +124,7 @@ namespace taskywasky
         void SettingsPageShown(bool shown)
         {
             GroupingPageShown(shown);
+            if (shown) ShowPerfRows();   // a page may have changed its own rate since
         }
 
         // shows the saved Processes interval on the slider (called once at launch)
@@ -188,6 +191,127 @@ namespace taskywasky
             SaveRates();
         }
 
+        // ---------------- Performance pages: universal rate, or one box per page ----------------
+
+        const int FanMinMs = 100;          // the universal rate and the Fan box never go faster than this
+        bool universalOn;
+        int universalMs = 100;
+
+        // The rate a page really reads at.
+        int EffectiveMs(int page)
+        {
+            if (universalOn) return page == PageFan ? Math.Max(FanMinMs, universalMs) : universalMs;
+            return page == PageCpu ? cpuPollMs : page == PageMem ? memPollMs : page == PageDisk ? diskPollMs
+                 : page == PageWifi ? wifiPollMs : page == PageGpu ? gpuPollMs : page == PageFan ? fanPollMs : tempPollMs;
+        }
+
+        static void SetTimer(DispatcherTimer t, int ms)
+        {
+            TimeSpan span = TimeSpan.FromMilliseconds(ms);
+            if (t.Interval == span) return;
+            bool running = t.IsEnabled;
+            t.Stop();                      // the old timing is dropped completely
+            t.Interval = span;
+            if (running) t.Start();
+        }
+
+        void ApplyRates()
+        {
+            SetTimer(cpuTimer, EffectiveMs(PageCpu));
+            SetTimer(memTimer, EffectiveMs(PageMem));
+            SetTimer(diskTimer, EffectiveMs(PageDisk));
+            SetTimer(wifiTimer, EffectiveMs(PageWifi));
+            SetTimer(gpuTimer, EffectiveMs(PageGpu));
+            SetTimer(fanTimer, EffectiveMs(PageFan));
+            SetTimer(sensorTimer, EffectiveMs(PageTemps));
+            rateShownFor = -1;             // the page's rate row is redrawn next time
+        }
+
+        // shows the saved settings (called once at launch)
+        void ShowPerfRates()
+        {
+            UniversalSlider.Value = (1000 - universalMs) / 50.0;
+            UniversalText.Text = universalMs + " ms";
+            MoveThumb(UniversalToggle, universalOn, false);
+            ShowUniversalState();
+            ShowPerfRows();
+        }
+
+        void ShowUniversalState()
+        {
+            UniversalSlider.IsEnabled = universalOn;
+            UniversalBlock.Opacity = universalOn ? 1.0 : 0.4;
+            PerfBoxCard.Visibility = universalOn ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        RateRow rowCpu, rowMem, rowDisk, rowWifi, rowGpu, rowTemps, rowFan;
+
+        // Puts each page's saved rate on its control (the controls are made the first time).
+        void ShowPerfRows()
+        {
+            if (rowCpu == null)
+            {
+                rowCpu = NewRow(HostCpu, 50, ms => cpuPollMs = ms);
+                rowMem = NewRow(HostMem, 50, ms => memPollMs = ms);
+                rowDisk = NewRow(HostDisk, 50, ms => diskPollMs = ms);
+                rowWifi = NewRow(HostWifi, 50, ms => wifiPollMs = ms);
+                rowGpu = NewRow(HostGpu, 50, ms => gpuPollMs = ms);
+                rowTemps = NewRow(HostTemps, 50, ms => tempPollMs = ms);
+                rowFan = NewRow(HostFan, FanMinMs, ms => fanPollMs = ms);
+            }
+            rowCpu.Show(cpuPollMs, false);
+            rowMem.Show(memPollMs, false);
+            rowDisk.Show(diskPollMs, false);
+            rowWifi.Show(wifiPollMs, false);
+            rowGpu.Show(gpuPollMs, false);
+            rowTemps.Show(tempPollMs, false);
+            rowFan.Show(fanPollMs, false);
+        }
+
+        RateRow NewRow(Border host, int minMs, Action<int> save)
+        {
+            RateRow row = null;
+            row = new RateRow(minMs, ms =>
+            {
+                save(ms);
+                ApplyRates();
+                SaveRates();
+                row.Show(ms, true);
+            });
+            host.Child = row.Root;
+            return row;
+        }
+
+        void UniversalToggle_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            bool want = e.GetPosition(UniversalToggle).X >= UniversalToggle.ActualWidth / 2;
+            if (want == universalOn) return;
+            universalOn = want;
+            MoveThumb(UniversalToggle, want, true);
+            ShowUniversalState();
+            if (!want) ShowPerfRows();
+
+            // the part that just became active drops into place
+            FrameworkElement part = want ? (FrameworkElement)UniversalBlock : PerfBoxCard;
+            TranslateTransform shift = want ? UniversalShift : PerfBoxShift;
+            Storyboard sb = new Storyboard();
+            sb.Children.Add(TabAnim(part, "Opacity", 0, 1, 220));
+            sb.Children.Add(TabAnim(shift, "Y", -14, 0, 220));
+            sb.Begin();
+
+            ApplyRates();
+            SaveRates();
+        }
+
+        void UniversalSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (!uiReady) return;
+            universalMs = 1000 - (int)Math.Round(e.NewValue) * 50;
+            UniversalText.Text = universalMs + " ms";
+            ApplyRates();
+            SaveRates();
+        }
+
         // ---------------- saved polling rates ----------------
 
         static string RatesPath()
@@ -203,11 +327,17 @@ namespace taskywasky
                 {
                     string[] p = line.Split('=');
                     if (p.Length != 2 || !int.TryParse(p[1], out int ms)) continue;
+                    if (p[0] == "universal") { universalOn = ms == 1; continue; }
                     ms = Math.Max(50, Math.Min(1000, ms));
                     if (p[0] == "gpu") gpuPollMs = ms;
                     else if (p[0] == "fan") fanPollMs = ms;
                     else if (p[0] == "temps") tempPollMs = ms;
                     else if (p[0] == "procs") procPollMs = ms;
+                    else if (p[0] == "cpu") cpuPollMs = ms;
+                    else if (p[0] == "mem") memPollMs = ms;
+                    else if (p[0] == "disk") diskPollMs = ms;
+                    else if (p[0] == "wifi") wifiPollMs = ms;
+                    else if (p[0] == "universalms") universalMs = ms;
                 }
             }
             catch { }   // nothing saved yet: keep Fast
@@ -219,9 +349,143 @@ namespace taskywasky
             try
             {
                 System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(RatesPath()));
-                System.IO.File.WriteAllLines(RatesPath(), new[] { "gpu=" + gpuPollMs, "fan=" + fanPollMs, "temps=" + tempPollMs, "procs=" + procPollMs });
+                System.IO.File.WriteAllLines(RatesPath(), new[] { "gpu=" + gpuPollMs, "fan=" + fanPollMs, "temps=" + tempPollMs, "procs=" + procPollMs,
+                    "cpu=" + cpuPollMs, "mem=" + memPollMs, "disk=" + diskPollMs, "wifi=" + wifiPollMs,
+                    "universal=" + (universalOn ? 1 : 0), "universalms=" + universalMs });
             }
             catch { }
+        }
+    }
+
+    // A copy of the pages' polling rate control: Slow | Normal | Fast | dropdown with a slider.
+    sealed class RateRow
+    {
+        const string Markup = @"
+<Border xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Height='32' CornerRadius='8' BorderThickness='1'
+        Background='{ThemeResource ControlFillColorDefaultBrush}' BorderBrush='{ThemeResource ControlStrokeColorDefaultBrush}'>
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width='76' /><ColumnDefinition Width='76' /><ColumnDefinition Width='76' /><ColumnDefinition Width='32' />
+    </Grid.ColumnDefinitions>
+    <Border Grid.ColumnSpan='3' Width='72' Height='26' Margin='2,0,0,0' HorizontalAlignment='Left' VerticalAlignment='Center'
+            CornerRadius='6' Background='{ThemeResource ControlFillColorSecondaryBrush}' IsHitTestVisible='False'>
+      <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
+      <Border Width='3' Height='14' CornerRadius='1.5' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='3,0,0,0'
+              Background='{ThemeResource AccentFillColorDefaultBrush}' />
+    </Border>
+    <Rectangle Grid.ColumnSpan='4' Width='1' Height='16' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='76,0,0,0'
+               IsHitTestVisible='False' Fill='{ThemeResource DividerStrokeColorDefaultBrush}' />
+    <Rectangle Grid.ColumnSpan='4' Width='1' Height='16' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='152,0,0,0'
+               IsHitTestVisible='False' Fill='{ThemeResource DividerStrokeColorDefaultBrush}' />
+    <Rectangle Grid.ColumnSpan='4' Width='1' Height='16' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='228,0,0,0'
+               IsHitTestVisible='False' Fill='{ThemeResource DividerStrokeColorDefaultBrush}' />
+    <Border Grid.Column='0' Background='Transparent'><TextBlock Text='Slow' HorizontalAlignment='Center' VerticalAlignment='Center' /></Border>
+    <Border Grid.Column='1' Background='Transparent'><TextBlock Text='Normal' HorizontalAlignment='Center' VerticalAlignment='Center' /></Border>
+    <Border Grid.Column='2' Background='Transparent'><TextBlock Text='Fast' HorizontalAlignment='Center' VerticalAlignment='Center' /></Border>
+    <Border Grid.Column='3' Background='Transparent'>
+      <FontIcon Glyph='&#xE70D;' FontSize='8' HorizontalAlignment='Center' VerticalAlignment='Center' RenderTransformOrigin='0.5,0.5'>
+        <FontIcon.RenderTransform><RotateTransform /></FontIcon.RenderTransform>
+      </FontIcon>
+      <FlyoutBase.AttachedFlyout>
+        <Flyout Placement='BottomEdgeAlignedRight'>
+          <Flyout.FlyoutPresenterStyle>
+            <Style TargetType='FlyoutPresenter'>
+              <Setter Property='CornerRadius' Value='12' />
+              <Setter Property='Padding' Value='16,12,16,12' />
+              <Setter Property='Background' Value='#272727' />
+            </Style>
+          </Flyout.FlyoutPresenterStyle>
+          <StackPanel Width='260' Spacing='6'>
+            <Grid>
+              <TextBlock Text='Polling interval' FontWeight='SemiBold' />
+              <TextBlock HorizontalAlignment='Right' Opacity='0.7' />
+            </Grid>
+            <Slider Minimum='0' Maximum='19' StepFrequency='1' TickPlacement='None' />
+            <Grid>
+              <TextBlock Text='1000 ms (lightest)' FontSize='12' Opacity='0.7' />
+              <TextBlock FontSize='12' Opacity='0.7' HorizontalAlignment='Right' />
+            </Grid>
+          </StackPanel>
+        </Flyout>
+      </FlyoutBase.AttachedFlyout>
+    </Border>
+  </Grid>
+</Border>";
+
+        public readonly Border Root;
+        readonly Border thumb;
+        readonly UIElement[] lines;
+        readonly TextBlock value;
+        readonly Slider slider;
+        bool setting;                  // true while the slider is moved by code
+
+        public RateRow(int minMs, Action<int> picked)
+        {
+            Root = (Border)XamlReader.Load(Markup);
+            Grid grid = (Grid)Root.Child;
+            thumb = (Border)grid.Children[0];
+            lines = new[] { grid.Children[1], grid.Children[2], grid.Children[3] };
+
+            int[] presets = { 1000, 300, 100 };
+            for (int i = 0; i < 3; i++)
+            {
+                int ms = presets[i];
+                grid.Children[4 + i].Tapped += (a, b) => picked(ms);
+            }
+
+            Border more = (Border)grid.Children[7];
+            RotateTransform turn = (RotateTransform)((FontIcon)more.Child).RenderTransform;
+            Flyout flyout = (Flyout)FlyoutBase.GetAttachedFlyout(more);
+            StackPanel panel = (StackPanel)flyout.Content;
+            value = (TextBlock)((Grid)panel.Children[0]).Children[1];
+            slider = (Slider)panel.Children[1];
+            slider.Maximum = (1000 - minMs) / 50;
+            ((TextBlock)((Grid)panel.Children[2]).Children[1]).Text = minMs + " ms (fastest)";
+
+            more.Tapped += (a, b) => FlyoutBase.ShowAttachedFlyout(more);
+            flyout.Opening += (a, b) => Turn(turn, 180);
+            flyout.Closing += (a, b) => Turn(turn, 0);
+            slider.ValueChanged += (a, e) =>
+            {
+                if (!setting) picked(1000 - (int)Math.Round(e.NewValue) * 50);
+            };
+        }
+
+        static void Turn(RotateTransform arrow, double angle)
+        {
+            Animate(arrow, "Angle", angle, 220);
+        }
+
+        static void Animate(DependencyObject target, string property, double to, int ms)
+        {
+            DoubleAnimation da = new DoubleAnimation();
+            da.To = to;
+            da.Duration = new Duration(TimeSpan.FromMilliseconds(ms));
+            da.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+            Storyboard.SetTarget(da, target);
+            Storyboard.SetTargetProperty(da, property);
+            Storyboard sb = new Storyboard();
+            sb.Children.Add(da);
+            sb.Begin();
+        }
+
+        public void Show(int ms, bool animate)
+        {
+            int idx = ms == 1000 ? 0 : (ms == 300 ? 1 : (ms == 100 ? 2 : -1));
+            lines[0].Opacity = (idx == 0 || idx == 1) ? 0.0 : 1.0;   // no divider where the selection sits
+            lines[1].Opacity = (idx == 1 || idx == 2) ? 0.0 : 1.0;
+            lines[2].Opacity = idx == 2 ? 0.0 : 1.0;
+            thumb.Opacity = idx >= 0 ? 1.0 : 0.0;
+            if (idx >= 0)
+            {
+                TranslateTransform shift = (TranslateTransform)thumb.RenderTransform;
+                if (animate) Animate(shift, "X", idx * 76.0, 200);
+                else shift.X = idx * 76.0;
+            }
+            value.Text = ms + " ms";
+            setting = true;
+            slider.Value = (1000 - ms) / 50.0;
+            setting = false;
         }
     }
 }
