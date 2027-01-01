@@ -791,13 +791,13 @@ namespace taskywasky
 
         int CurrentPollMs() { return EffectiveMs(selected); }
 
-        // What the Slow, Normal and Fast buttons mean on each page.
+        // What the Slow, Normal, Fast and Realtime buttons mean on each page.
         static int[] Presets(int page)
         {
-            if (page == PageCpu || page == PageMem) return new[] { 800, 200, 100 };
-            if (page == PageGpu) return new[] { 800, 300, 100 };
-            if (page == PageDisk || page == PageWifi) return new[] { 600, 300, 100 };
-            return new[] { 1000, 300, 100 };   // Temps and Fan
+            if (page == PageCpu || page == PageMem) return new[] { 800, 200, 100, 50 };
+            if (page == PageGpu) return new[] { 800, 300, 100, 50 };
+            if (page == PageDisk || page == PageWifi) return new[] { 600, 300, 100, 50 };
+            return new[] { 1000, 300, 100, 50 };   // Temps and Fan (Fan cannot use 50)
         }
 
         void Rate_Tapped(object sender, TappedRoutedEventArgs e)
@@ -905,7 +905,10 @@ namespace taskywasky
             int idx = Array.IndexOf(Presets(selected), ms);
             RateSep1.Opacity = (idx == 0 || idx == 1) ? 0.0 : 1.0;   // no divider where the selection sits
             RateSep2.Opacity = (idx == 1 || idx == 2) ? 0.0 : 1.0;
-            RateSep3.Opacity = idx == 2 ? 0.0 : 1.0;
+            RateSep3.Opacity = (idx == 2 || idx == 3) ? 0.0 : 1.0;
+            RateSep4.Opacity = idx == 3 ? 0.0 : 1.0;
+            RateRealtime.Opacity = selected == PageFan ? 0.4 : 1.0;   // below the Fan page's 100 ms minimum
+            RateRealtime.IsHitTestVisible = selected != PageFan;
             RateThumb.Opacity = idx >= 0 ? 1.0 : 0.0;
             if (idx >= 0)
             {

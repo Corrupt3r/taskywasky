@@ -430,7 +430,7 @@ namespace taskywasky
         }
     }
 
-    // A copy of the pages' polling rate control: Slow | Normal | Fast | dropdown with a slider.
+    // A copy of the pages' polling rate control: Slow | Normal | Fast | Realtime | dropdown with a slider.
     sealed class RateRow
     {
         const string Markup = @"
@@ -438,24 +438,27 @@ namespace taskywasky
         Background='{ThemeResource ControlFillColorDefaultBrush}' BorderBrush='{ThemeResource ControlStrokeColorDefaultBrush}'>
   <Grid>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width='76' /><ColumnDefinition Width='76' /><ColumnDefinition Width='76' /><ColumnDefinition Width='32' />
+      <ColumnDefinition Width='76' /><ColumnDefinition Width='76' /><ColumnDefinition Width='76' /><ColumnDefinition Width='76' /><ColumnDefinition Width='32' />
     </Grid.ColumnDefinitions>
-    <Border Grid.ColumnSpan='3' Width='72' Height='26' Margin='2,0,0,0' HorizontalAlignment='Left' VerticalAlignment='Center'
+    <Border Grid.ColumnSpan='4' Width='72' Height='26' Margin='2,0,0,0' HorizontalAlignment='Left' VerticalAlignment='Center'
             CornerRadius='6' Background='{ThemeResource ControlFillColorSecondaryBrush}' IsHitTestVisible='False'>
       <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
       <Border Width='3' Height='14' CornerRadius='1.5' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='3,0,0,0'
               Background='{ThemeResource AccentFillColorDefaultBrush}' />
     </Border>
-    <Rectangle Grid.ColumnSpan='4' Width='1' Height='16' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='76,0,0,0'
+    <Rectangle Grid.ColumnSpan='5' Width='1' Height='16' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='76,0,0,0'
                IsHitTestVisible='False' Fill='{ThemeResource DividerStrokeColorDefaultBrush}' />
-    <Rectangle Grid.ColumnSpan='4' Width='1' Height='16' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='152,0,0,0'
+    <Rectangle Grid.ColumnSpan='5' Width='1' Height='16' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='152,0,0,0'
                IsHitTestVisible='False' Fill='{ThemeResource DividerStrokeColorDefaultBrush}' />
-    <Rectangle Grid.ColumnSpan='4' Width='1' Height='16' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='228,0,0,0'
+    <Rectangle Grid.ColumnSpan='5' Width='1' Height='16' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='228,0,0,0'
+               IsHitTestVisible='False' Fill='{ThemeResource DividerStrokeColorDefaultBrush}' />
+    <Rectangle Grid.ColumnSpan='5' Width='1' Height='16' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='304,0,0,0'
                IsHitTestVisible='False' Fill='{ThemeResource DividerStrokeColorDefaultBrush}' />
     <Border Grid.Column='0' Background='Transparent'><TextBlock Text='Slow' HorizontalAlignment='Center' VerticalAlignment='Center' /></Border>
     <Border Grid.Column='1' Background='Transparent'><TextBlock Text='Normal' HorizontalAlignment='Center' VerticalAlignment='Center' /></Border>
     <Border Grid.Column='2' Background='Transparent'><TextBlock Text='Fast' HorizontalAlignment='Center' VerticalAlignment='Center' /></Border>
-    <Border Grid.Column='3' Background='Transparent'>
+    <Border Grid.Column='3' Background='Transparent'><TextBlock Text='Realtime' HorizontalAlignment='Center' VerticalAlignment='Center' /></Border>
+    <Border Grid.Column='4' Background='Transparent'>
       <FontIcon Glyph='&#xE70D;' FontSize='8' HorizontalAlignment='Center' VerticalAlignment='Center' RenderTransformOrigin='0.5,0.5'>
         <FontIcon.RenderTransform><RotateTransform /></FontIcon.RenderTransform>
       </FontIcon>
@@ -492,7 +495,7 @@ namespace taskywasky
         readonly Slider slider;
         bool setting;                  // true while the slider is moved by code
 
-        readonly int[] presets;        // Slow, Normal, Fast
+        readonly int[] presets;        // Slow, Normal, Fast, Realtime
 
         public RateRow(int[] presets, int minMs, Action<int> picked)
         {
@@ -500,15 +503,17 @@ namespace taskywasky
             Root = (Border)XamlReader.Load(Markup);
             Grid grid = (Grid)Root.Child;
             thumb = (Border)grid.Children[0];
-            lines = new[] { grid.Children[1], grid.Children[2], grid.Children[3] };
+            lines = new[] { grid.Children[1], grid.Children[2], grid.Children[3], grid.Children[4] };
 
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; i++)
             {
                 int ms = presets[i];
-                grid.Children[4 + i].Tapped += (a, b) => picked(ms);
+                UIElement button = grid.Children[5 + i];
+                if (ms < minMs) { button.Opacity = 0.4; button.IsHitTestVisible = false; continue; }   // Fan stops at 100 ms
+                button.Tapped += (a, b) => picked(ms);
             }
 
-            Border more = (Border)grid.Children[7];
+            Border more = (Border)grid.Children[9];
             RotateTransform turn = (RotateTransform)((FontIcon)more.Child).RenderTransform;
             Flyout flyout = (Flyout)FlyoutBase.GetAttachedFlyout(more);
             StackPanel panel = (StackPanel)flyout.Content;
@@ -549,7 +554,8 @@ namespace taskywasky
             int idx = Array.IndexOf(presets, ms);
             lines[0].Opacity = (idx == 0 || idx == 1) ? 0.0 : 1.0;   // no divider where the selection sits
             lines[1].Opacity = (idx == 1 || idx == 2) ? 0.0 : 1.0;
-            lines[2].Opacity = idx == 2 ? 0.0 : 1.0;
+            lines[2].Opacity = (idx == 2 || idx == 3) ? 0.0 : 1.0;
+            lines[3].Opacity = idx == 3 ? 0.0 : 1.0;
             thumb.Opacity = idx >= 0 ? 1.0 : 0.0;
             if (idx >= 0)
             {
